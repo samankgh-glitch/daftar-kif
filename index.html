@@ -748,14 +748,14 @@ const TABIDS=TABS.map(t=>t[0]);
 const LS='daftar-kif-v2';
 const SUBS3=['یراق','جنس','مواد غذایی','حمل و نقل'];
 const RUNSUBS=['خوراکی','اجاره','آب و برق','سایر'];
-const PURPOSE={material:'مواد اولیه / خرید (جزو خرید کل)',workshop:'پرداخت کارگاه',other:'سایر'};
+const PURPOSE={material:'مواد اولیه / خرید (جزو خرید کل)',workshop:'پرداخت کارگاه',other:'سایر',owner:'سهم صاحب‌کار'};
 const CST={inhand:'در دست',passed:'خرج‌شده',cleared:'وصول‌شده',bounced:'برگشتی'};
 /*PURE-START*/
 const KIND={shop:'مغازه‌دار',workshop:'کارگاه',supplier:'تأمین‌کننده',staff:'کارمند'};
 const KINDS={shop:'مغازه‌دارها',workshop:'کارگاه‌ها',supplier:'تأمین‌کننده‌ها',staff:'کارمندان'};
 const kindNorm=k=>k==='staff'?'staff':k==='supplier'?'supplier':k==='workshop'?'workshop':'shop';
 const P=id=>S.parties.find(p=>p.id===id);
-const pname=id=>{const p=P(id);return p?p.name:'طرف‌حساب حذف‌شده'};
+const pname=id=>{if(id==='__owner')return'صاحب‌کار';const p=P(id);return p?p.name:'طرف‌حساب حذف‌شده'};
 const itemsSum=i=>(i.items||[]).reduce((s,x)=>s+(+x.q||0)*(+x.p||0),0);
 const invTotal=i=>Math.max(0,itemsSum(i)-(+i.discount||0));
 const invKind=i=>i.kind||'bag';
@@ -766,13 +766,15 @@ const invBags=i=>invKind(i)==='bag'?(i.items||[]).reduce((s,x)=>s+(x.nc?0:(+x.q|
 /* ledger 1: one party's account. amt > 0 means the party owes us more. */
 function partyEvents(id){
   const ev=[],p=P(id);
-  if(p&&+p.opening)ev.push({date:'0000-00-00',lab:'مانده از قبل',amt:+p.opening});
+  if(p&&(+p.opening||+p.openBags))ev.push({date:'0000-00-00',lab:'مانده از قبل'+(+p.openBags?' ('+(+p.openBags)+' کیف)':''),amt:+p.opening||0,bags:+p.openBags||0,sale:kindNorm(p.kind)==='shop'});
   for(const i of S.invoices)if(i.partyId===id)ev.push({date:i.date,lab:invLabel(i)+' '+(i.no||''),amt:invSign(i)*invTotal(i),act:'open-inv',id:i.id,bags:invBags(i)*(i.ret?-1:1),sale:i.type==='sale'});
   for(const e of S.entries){
     if(e.partyId!==id)continue;
     if(e.type==='cash_receipt')ev.push({date:e.date,lab:'دریافت نقدی',amt:-(+e.amount),act:'open-entry',id:e.id});
+    else if(e.type==='settle')ev.push({date:e.date,lab:'تسویه حساب'+(e.note?' · '+e.note:''),amt:+e.adj||0,act:'open-settle',id:e.id});
     else if(e.type==='staff_accrual')ev.push({date:e.date,lab:'حقوق: '+(+e.bags||0)+' کیف × '+(+e.rate||0).toLocaleString('en')+(e.note?' · '+e.note:''),amt:-(+e.amount||0),act:'open-staff',id:e.id});
     else if(e.type==='staff_pay')ev.push({date:e.date,lab:'پرداخت حقوق'+(e.note?' · '+e.note:''),amt:+e.amount||0,act:'open-staff',id:e.id});
+    else if(e.type==='cash_purchase'&&e.partyId)ev.push({date:e.date,lab:'خرید نقدی برای او: '+e.title,amt:+e.amount,act:'open-entry',id:e.id});
     else if(e.type==='cash_payment')ev.push({date:e.date,lab:e.for==='workshop'?'پرداخت پنج‌شنبه (نقد)':'پرداخت نقدی',amt:+e.amount,act:'open-entry',id:e.id});
   }
   for(const s of S.stock)if(s.accountId===id&&stockToAccount(s))ev.push({date:s.date,lab:'جنس از '+sname(s)+': '+s.qty+' '+(s.unit||'عدد')+' '+s.name+(s.invNo?' (فاکتور '+s.invNo+')':''),amt:stockAmount(s),act:'open-stock',id:s.id});
@@ -805,7 +807,7 @@ function cashEvents(){
   const ev=[];
   for(const e of S.entries){
     if(e.type==='cash_receipt')ev.push({date:e.date,ts:e.ts||0,dir:'in',lab:'دریافت نقدی از '+pname(e.partyId),amt:+e.amount,act:'open-entry',id:e.id});
-    else if(e.type==='box_in')ev.push({date:e.date,ts:e.ts||0,dir:'in',lab:'برداشت بابت صندوق'+(e.note?' · '+e.note:''),amt:+e.amount,act:'open-box',id:e.id});
+    else if(e.type==='box_in')ev.push({date:e.date,ts:e.ts||0,dir:'in',lab:'برداشت بابت صندوق'+(e.note?' · '+e.note:''),amt:(e.principal!=null?+e.principal:+e.amount),act:'open-box',id:e.id});
     else if(e.type==='cash_purchase')ev.push({date:e.date,ts:e.ts||0,dir:'out',lab:'خرید نقدی: '+e.title,amt:+e.amount,act:'open-entry',id:e.id});
     else if(e.type==='cash_payment')ev.push({date:e.date,ts:e.ts||0,dir:'out',lab:(e.for==='workshop'?'پرداخت پنج‌شنبه به ':'پرداخت نقدی به ')+pname(e.partyId),amt:+e.amount,act:'open-entry',id:e.id});
   }
@@ -1366,6 +1368,7 @@ function openPartyForm(p){
   '<form id="f" novalidate><div class="field" style="margin-top:6px"><span class="lab">نوع</span>'+segRadio('kind',[['shop','مغازه‌دار'],['workshop','کارگاه'],['supplier','تأمین‌کننده'],['staff','کارمند']],kindNorm(cur.kind))+'</div>'+
   '<div class="field"><label for="f-name">نام</label><input id="f-name" value="'+esc(cur.name)+'" placeholder="مثلاً فروشگاه کیف نگین"></div>'+
   '<div class="field"><label for="f-phone">تلفن</label><input id="f-phone" inputmode="tel" value="'+esc(cur.phone||'')+'" placeholder="۰۹۱۲…"></div>'+
+  '<div class="field"><label for="f-ob">تعداد کیف از قبل (اختیاری)</label><input id="f-ob" data-money inputmode="decimal" placeholder="۰" value="'+mval(+cur.openBags||0)+'"></div><p class="hint" style="margin:-4px 0 8px">برای مغازه‌دار: کیفی که قبلاً از ما گرفته. برای کارگاه و تأمین‌کننده: کیفی که قبلاً از او گرفته‌ایم.</p>'+
   '<div class="row2 wrap"><div class="field"><label for="f-open">مانده از قبل (ریال)</label><input id="f-open" data-money inputmode="decimal" placeholder="۰" value="'+mval(Math.abs(ob))+'"></div>'+
   '<div class="field"><label for="f-od">وضعیت مانده</label><select id="f-od"><option value="debit"'+(ob>=0?' selected':'')+'>بدهکار (او به من بدهکار است)</option><option value="credit"'+(ob<0?' selected':'')+'>بستانکار (من به او بدهکارم)</option></select></div></div>'+
   '<div id="f-rw"'+(kindNorm(cur.kind)==='workshop'||kindNorm(cur.kind)==='staff'?'':' hidden')+'><div class="field"><label for="f-rate" id="f-rate-l">'+(kindNorm(cur.kind)==='staff'?'حقوق هر کیف این کارمند (ریال)':'دستمزد هر کیف این کارگاه (ریال)')+'</label><input id="f-rate" data-money inputmode="decimal" value="'+mval(+cur.rate||0)+'" placeholder="پیش‌فرض: '+mval(+cfg().wsRate||2000000)+'"></div></div>'+
@@ -1379,6 +1382,7 @@ function openPartyForm(p){
     if(!name){$('#f-err').textContent='نام را بنویس.';return}
     const amt=num($('#f-open').value);
     const o={id:p?p.id:uid(),name,kind:$('#f input[name=kind]:checked').value,phone:$('#f-phone').value.trim(),opening:($('#f-od').value==='credit'?-1:1)*amt,note:$('#f-note').value.trim()};
+    const ob2=num($('#f-ob').value);if(ob2>0)o.openBags=ob2;
     if(p&&p.demo)o.demo=true;
     if(p){['numBase'].forEach(k=>{if(p[k])o[k]=p[k]})}
     const rt=num($('#f-rate').value),rn=num($('#f-rmin').value),rx=num($('#f-rmax').value);
@@ -1397,11 +1401,11 @@ function openPartyView(id){
   let run=0;
   const trs=ev.map(r=>{run+=r.amt;return'<tr'+(r.act?' class="click" data-act="'+r.act+'" data-id="'+esc(r.id)+'"':'')+'><td>'+(r.date==='0000-00-00'?'—':jfmt(r.date))+'</td><td>'+esc(r.lab)+'</td><td class="n">'+(r.amt>0?fmt(r.amt):'')+'</td><td class="n">'+(r.amt<0?fmt(-r.amt):'')+'</td><td class="n">'+fmt(Math.abs(run))+' '+(Math.abs(run)<1?'':run>0?'بد':'بس')+'</td></tr>'}).join('');
   openSheet(p.name,
-  '<div class="kv"><span>'+KIND[kindNorm(p.kind)]+'</span>'+(p.phone?'<span>تلفن: <b>'+faD(esc(p.phone))+'</b></span>':'')+(bs?'<span>کیف فروخته‌شده: <b>'+faD(nf1.format(bs))+'</b></span>':'')+(bb?'<span>کیف خریداری‌شده: <b>'+faD(nf1.format(bb))+'</b></span>':'')+'</div>'+
+  '<div class="kv"><span>'+KIND[kindNorm(p.kind)]+'</span>'+(p.phone?'<span>تلفن: <b>'+faD(esc(p.phone))+'</b></span>':'')+(bs?'<span>کیف گرفته از ما: <b>'+faD(nf1.format(bs))+'</b></span>':'')+(bb?'<span>کیف گرفته‌ایم از او: <b>'+faD(nf1.format(bb))+'</b></span>':'')+'</div>'+
   '<div class="bal-big">'+fmt(Math.abs(b))+' <span class="unit">ریال</span> '+balChip(b)+'</div>'+
   (p.note?'<p class="hint">'+esc(p.note)+'</p>':'')+
   '<div class="actions"><button class="btn" data-act="print-stmt" data-id="'+esc(id)+'">صورت‌حساب چاپی</button></div>'+
-  w('<div class="actions">'+(kindNorm(p.kind)==='staff'?'<button class="btn primary" data-act="new-staff" data-t="staff_accrual" data-id="'+esc(id)+'">+ ثبت حقوق</button><button class="btn" data-act="new-staff" data-t="staff_pay" data-id="'+esc(id)+'">+ پرداخت حقوق</button>':'<button class="btn primary" data-act="new-inv-for" data-id="'+esc(id)+'">+ فاکتور</button>')+'<button class="btn" data-act="edit-party" data-id="'+esc(id)+'">ویرایش</button>'+delBtn('del-party',id)+'</div>')+
+  w('<div class="actions">'+(kindNorm(p.kind)==='staff'?'<button class="btn primary" data-act="new-staff" data-t="staff_accrual" data-id="'+esc(id)+'">+ ثبت حقوق</button><button class="btn" data-act="new-staff" data-t="staff_pay" data-id="'+esc(id)+'">+ پرداخت حقوق</button>':'<button class="btn primary" data-act="new-inv-for" data-id="'+esc(id)+'">+ فاکتور</button>')+(partyBal(id)?'<button class="btn" data-act="settle" data-id="'+esc(id)+'">تسویه حساب</button>':'')+'<button class="btn" data-act="edit-party" data-id="'+esc(id)+'">ویرایش</button>'+delBtn('del-party',id)+'</div>')+
   '<h2 class="sect">صورت‌حساب (دفتر کل ۱)</h2>'+
   (ev.length?'<div class="tblwrap"><table><thead><tr><th>تاریخ</th><th>شرح</th><th class="n">بدهکار</th><th class="n">بستانکار</th><th class="n">مانده</th></tr></thead><tbody>'+trs+'</tbody></table></div>':emptyBox('هنوز تراکنشی نیست')));
 }
@@ -1418,6 +1422,7 @@ function openEntryForm(type,e,preset){
     f='<div class="field"><label for="f-title">شرح</label><input id="f-title" value="'+esc(cur.title)+'" placeholder="'+(lock?'مثلاً چای و کشمش، اجارهٔ ماه، قبض برق':'مثلاً یراق، جنس، مواد غذایی')+'"></div>'+
     (lock?'<input type="radio" name="cat" value="running" checked hidden>':'<div class="field"><span class="lab">نوع هزینه</span>'+segRadio('cat',[['bag','هزینهٔ کیف (مواد اولیه، حمل‌ونقل)'],['running','هزینهٔ جاری']],cur.cat||'bag')+'</div>')+
     '<div class="field"><label for="f-sub">دسته</label><select id="f-sub">'+optList(lock?RUNSUBS:SUBS3,cur.sub)+'</select></div>'+
+    '<div class="field"><label for="f-pp">از حساب چه کسی کم شود؟ (اختیاری)</label><select id="f-pp"><option value="">هیچ‌کس</option>'+selOptions(cur.partyId,['workshop','supplier','shop','staff'])+'</select></div><p class="hint" id="f-pph" style="margin:-4px 0 8px">اگر انتخاب کنی، همین مبلغ در حساب او هم ثبت می‌شود (مثل پرداخت به او)، ولی دوباره در خرید کل یا صندوق حساب نمی‌شود.</p>'+
     '<p class="note" id="f-hint"></p>';
   }else{
     const ord=type==='cash_payment'?['workshop','supplier','shop']:['shop','workshop','supplier'];
@@ -1441,7 +1446,7 @@ function openEntryForm(type,e,preset){
     const amount=num($('#f-amt').value),date=parseJ($('#f-date').value);
     const o={id:e?e.id:uid(),type,date,amount,ts:e?e.ts:Date.now()};
     if(type==='cash_purchase'){
-      o.title=$('#f-title').value.trim();o.cat=$('#f input[name=cat]:checked').value;o.sub=$('#f-sub').value;
+      o.title=$('#f-title').value.trim();o.cat=$('#f input[name=cat]:checked').value;o.sub=$('#f-sub').value;o.partyId=$('#f-pp').value||'';
       if(!o.title){err.textContent='شرح را بنویس.';return}
     }else{
       o.partyId=$('#f-party').value;o.note=$('#f-note').value.trim();
@@ -1494,11 +1499,11 @@ function openPassForm(chequeId){
   const cur=c0&&c0.status==='passed'?c0:{toId:'',passedDate:ui.day||todayISO(),passPurpose:'material',passNote:''};
   openSheet(c0&&c0.status==='passed'?'ویرایش خرج چک':'خرج چک',
   '<form id="f" novalidate><div class="field" style="margin-top:6px"><label for="f-chq">کدام چک</label><select id="f-chq">'+avail.map(x=>'<option value="'+esc(x.id)+'"'+(c0&&x.id===c0.id?' selected':'')+'>'+fmt(x.amount)+' ریال · '+esc(pname(x.fromId))+' · سررسید '+jfmt(x.due)+(x.isCash?' · نقدی':'')+'</option>').join('')+'</select></div>'+
-  '<div class="field"><label for="f-party">خرج شد به</label><select id="f-party"><option value="">انتخاب کن…</option>'+selOptions(cur.toId,['supplier','workshop','shop'])+'</select></div>'+
+  '<div class="field"><label for="f-party">خرج شد به</label><select id="f-party"><option value="">انتخاب کن…</option><option value="__owner"'+(cur.toId==='__owner'?' selected':'')+'>★ صاحب‌کار (سهم برداشتی)</option>'+selOptions(cur.toId,['supplier','workshop','shop'])+'</select></div>'+
   dateField('f-date',cur.passedDate,'تاریخ خرج')+
-  '<div class="field"><span class="lab">بابت</span>'+segRadio('pp',Object.keys(PURPOSE).map(k=>[k,PURPOSE[k]]),cur.passPurpose||'material')+'</div>'+
+  '<div class="field"><span class="lab">بابت</span>'+segRadio('pp',Object.keys(PURPOSE).filter(k=>k!=='owner').map(k=>[k,PURPOSE[k]]),cur.passPurpose||'material')+'</div>'+
   '<div class="field"><label for="f-note">بابت چه چیزی (توضیح)</label><input id="f-note" value="'+esc(cur.passNote||'')+'" placeholder="مثلاً چرم، یراق، کرایه"></div>'+
-  '<p class="note">«مواد اولیه / خرید» در خرید کل حساب می‌شود. «پرداخت کارگاه» فقط اگر چک نقدی باشد از صندوق کم می‌شود و در خرید کل نیست. مواظب باش مبلغی را که با فاکتور خرید ثبت کرده‌ای دوباره به‌عنوان مواد اولیه ثبت نکنی.</p>'+
+  '<p class="note">اگر «صاحب‌کار» را انتخاب کنی، چک فقط از حساب مغازه‌دار کم می‌شود (چون چکش را داده) و در حساب هیچ‌کس دیگر، صندوق، بدهی و خرید کل اثری ندارد؛ فقط در بخش «سهم صاحب‌کار» ثبت می‌شود.</p><p class="note">«مواد اولیه / خرید» در خرید کل حساب می‌شود. «پرداخت کارگاه» فقط اگر چک نقدی باشد از صندوق کم می‌شود و در خرید کل نیست. مواظب باش مبلغی را که با فاکتور خرید ثبت کرده‌ای دوباره به‌عنوان مواد اولیه ثبت نکنی.</p>'+
   '<p class="err" id="f-err" role="alert"></p>'+
   '<div class="actions"><button class="btn primary" type="submit" id="f-ok">ثبت خرج چک</button>'+(c0&&c0.status==='passed'?'<button type="button" class="btn" data-act="unpass-chq" data-id="'+esc(c0.id)+'">لغو خرج</button>':'')+'<button type="button" class="btn ghost" data-act="close">انصراف</button></div></form>');
   $('#f').addEventListener('submit',async e=>{
@@ -1509,7 +1514,7 @@ function openPassForm(chequeId){
     if(!toId){err.textContent='بگو چک به چه کسی خرج شده.';return}
     if(toId===c.fromId){err.textContent='چک را نمی‌شود به همان کسی که داده خرج کرد.';return}
     if(!d){err.textContent='تاریخ را مثل ۱۴۰۵/۰۸/۲۱ بنویس.';return}
-    const o=Object.assign({},c,{status:'passed',toId,passedDate:d,passPurpose:$('#f input[name=pp]:checked').value,passNote:$('#f-note').value.trim()});
+    const o=Object.assign({},c,{status:'passed',toId,passedDate:d,passPurpose:toId==='__owner'?'owner':$('#f input[name=pp]:checked').value,passNote:$('#f-note').value.trim()});
     $('#f-ok').disabled=true;
     const ok=await guard(()=>put('cheques',o),'خرج چک ثبت شد');
     if(ok){ui.day=d;closeSheet()}else $('#f-ok').disabled=false;
@@ -2138,7 +2143,14 @@ function statementDoc(p,from,to){
   const open=all.filter(e=>e.date<from).reduce((s,e)=>s+e.amt,0);
   const inr=all.filter(e=>e.date>=from&&e.date<=to);
   let run=open,dr=0,cr=0;
-  const tr=inr.map(e=>{run+=e.amt;if(e.amt>0)dr+=e.amt;else cr-=e.amt;return'<tr><td>'+(e.date==='0000-00-00'?'—':jfmt(e.date))+'</td><td>'+faD(esc(e.lab))+'</td><td class="n">'+(e.amt>0?fmt(e.amt):'')+'</td><td class="n">'+(e.amt<0?fmt(-e.amt):'')+'</td><td class="n">'+balTxt(run)+'</td></tr>'}).join('');
+  const itemsDet=(e,before,after)=>{
+    const i=e.act==='open-inv'?S.invoices.find(x=>x.id===e.id):null;if(!i)return'';
+    const its=(i.items||[]).map(x=>'<tr><td>'+faD(esc(x.d||''))+'</td><td class="n">'+faD(nf1.format(+x.q||0))+'</td><td class="n">'+fmt(+x.p||0)+'</td><td class="n">'+fmt((+x.q||0)*(+x.p||0))+'</td></tr>').join('');
+    const qs=(i.items||[]).reduce((s2,x)=>s2+(+x.q||0),0);
+    return'<tr class="det"><td colspan="5" style="background:#fafafa;padding:3px 8px 8px"><table style="margin:2px 0;font-size:.93em"><thead><tr><th>نام محصول</th><th class="n">تعداد</th><th class="n">قیمت (ریال)</th><th class="n">مبلغ (ریال)</th></tr></thead><tbody>'+its+'</tbody><tfoot><tr><td>جمع</td><td class="n">'+faD(nf1.format(qs))+'</td><td></td><td class="n">'+fmt((i.items||[]).reduce((s2,x)=>s2+(+x.q||0)*(+x.p||0),0))+'</td></tr>'+(+i.discount?'<tr><td colspan="3">تخفیف</td><td class="n">'+fmt(+i.discount)+'</td></tr>':'')+'</tfoot></table>'+
+      '<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><span>مانده قبل از این فاکتور: <b>'+balTxt(before)+'</b></span><span>مانده جدید با این فاکتور: <b>'+balTxt(after)+'</b></span></div></td></tr>';
+  };
+  const tr=inr.map(e=>{const before=run;run+=e.amt;if(e.amt>0)dr+=e.amt;else cr-=e.amt;return'<tr><td>'+(e.date==='0000-00-00'?'—':jfmt(e.date))+'</td><td>'+faD(esc(e.lab))+'</td><td class="n">'+(e.amt>0?fmt(e.amt):'')+'</td><td class="n">'+(e.amt<0?fmt(-e.amt):'')+'</td><td class="n">'+balTxt(run)+'</td></tr>'+itemsDet(e,before,run)}).join('');
   const body='<div class="head"><div><h1>'+esc(biz.name||'صورت‌حساب')+'</h1>'+(biz.phone||biz.addr?'<div class="sub">'+esc(biz.addr)+(biz.phone&&biz.addr?' · ':'')+(biz.phone?'تلفن '+faD(esc(biz.phone)):'')+'</div>':'')+'</div><div class="meta"><h2>صورت‌حساب</h2><div>از <b>'+jfmt(from)+'</b> تا <b>'+jfmt(to)+'</b></div><div class="sub">تاریخ چاپ: '+jfmt(todayISO())+'</div></div></div>'+
   '<div class="parties"><div><span class="sub">حساب</span><b>'+esc(p.name)+'</b>'+(p.phone?'<span class="sub">'+faD(esc(p.phone))+'</span>':'')+'</div><div><span class="sub">مانده ابتدای بازه</span><b>'+balTxt(open)+'</b></div></div>'+
   '<table><thead><tr><th>تاریخ</th><th>شرح</th><th class="n">بدهکار</th><th class="n">بستانکار</th><th class="n">مانده</th></tr></thead><tbody>'+tr+'</tbody><tfoot><tr><td colspan="2">جمع بازه</td><td class="n">'+fmt(dr)+'</td><td class="n">'+fmt(cr)+'</td><td class="n">'+balTxt(run)+'</td></tr></tfoot></table>'+
@@ -2440,14 +2452,19 @@ document.addEventListener('click',async e=>{
 /* ---------- box withdrawal / cheque to box ---------- */
 function openBoxForm(e){
   openSheet(e?'ویرایش برداشت بابت صندوق':'برداشت بابت صندوق',
-  '<form id="f" novalidate><p class="hint">مبلغی که بابت صندوق برداشته‌ای. به موجودی صندوق اضافه می‌شود و در نتیجه از جمع «بدهی (شامل مانده صندوق)» کم می‌کند.</p>'+
-  '<div class="row2 wrap"><div class="field"><label for="f-amt">مبلغ (ریال)</label><input id="f-amt" data-money inputmode="decimal" placeholder="۰" value="'+mval(e?e.amount:0)+'"></div>'+dateField('f-date',e?e.date:todayISO(),'تاریخ')+'</div>'+
+  '<form id="f" novalidate><p class="hint">مبلغی که بابت صندوق برداشته‌ای. به موجودی صندوق اضافه می‌شود و در نتیجه از جمع «بدهی (شامل مانده صندوق)» کم می‌کند. اگر بخشی از مبلغ سود است، درصد سود را بنویس تا فقط اصل پول در صندوق و بدهی اثر کند.</p>'+
+  '<div class="row2 wrap"><div class="field"><label for="f-amt">مبلغ کل (ریال)</label><input id="f-amt" data-money inputmode="decimal" placeholder="۰" value="'+mval(e?e.amount:0)+'"></div>'+
+  '<div class="field"><label for="f-pct">درصد سود (اختیاری)</label><input id="f-pct" inputmode="decimal" placeholder="مثلاً ۲۰" value="'+esc(e&&e.pct?faD(String(e.pct)):'')+'"></div></div><div class="note" id="f-sum"></div>'+dateField('f-date',e?e.date:todayISO(),'تاریخ')+
   '<div class="field"><label for="f-note">توضیحات</label><input id="f-note" value="'+esc(e?e.note||'':'')+'"></div><p class="err" id="f-err" role="alert"></p>'+
   '<div class="actions"><button class="btn primary" type="submit">'+(e?'ذخیرهٔ تغییرات':'ثبت')+'</button>'+(e?delBtn('del-entry',e.id):'')+'<button type="button" class="btn ghost" data-act="close">انصراف</button></div></form>');
+  const split=()=>{const t=num($('#f-amt').value),r=num($('#f-pct').value);const pr=r>0?Math.round(t/(1+r/100)):t;return{t,r,pr,pf:t-pr}};
+  const showSplit=()=>{const s=split();$('#f-sum').textContent=(s.t>0&&s.r>0)?'اصل: '+fmt(s.pr)+' ریال (به صندوق و بدهی اثر می‌کند) · سود: '+fmt(s.pf)+' ریال (اثری ندارد)':''};
+  showSplit();$('#f').addEventListener('input',showSplit);
   $('#f').addEventListener('submit',async ev=>{
     ev.preventDefault();
-    const amount=num($('#f-amt').value);if(!(amount>0)){$('#f-err').textContent='مبلغ را بنویس.';return}
+    const s=split(),amount=s.t;if(!(amount>0)){$('#f-err').textContent='مبلغ را بنویس.';return}
     const o={id:e?e.id:uid(),type:'box_in',date:parseJ($('#f-date').value),amount,note:$('#f-note').value.trim(),ts:e?e.ts:Date.now()};
+    if(s.r>0){o.pct=s.r;o.principal=s.pr;o.profit=s.pf}
     if(await guard(()=>put('entries',o),'ثبت شد'))closeSheet();
   });
 }
@@ -2570,6 +2587,72 @@ document.addEventListener('click',async e=>{
     try{await S.cloud.setRole(b.dataset.id,b.dataset.r);toast('انجام شد');loadUsers()}catch(err){toast(S.cloud.errText(err))}
     return;
   }
+});
+
+/* ---------- owner profit register (record only: no effect on box or debts) ---------- */
+const pshares=()=>S.entries.filter(e=>e.type==='profit_share'||(e.type==='box_in'&&e.profit>0)).sort((a,b)=>b.date.localeCompare(a.date)||(b.ts||0)-(a.ts||0));
+(()=>{
+  const orig=VIEWS.cashbox.html;
+  VIEWS.cashbox.html=function(){
+    const a=pshares(),tot=a.reduce((s,e)=>s+(+e.profit||0),0);
+    const oc=S.cheques.filter(c=>c.toId==='__owner'&&c.status!=='bounced').sort((x,y)=>(y.passedDate||'').localeCompare(x.passedDate||'')),ot=oc.reduce((s,c)=>s+(+c.amount||0),0);
+    const ownerCard='<section class="card"><div class="page-head" style="margin-bottom:6px"><h2>سهم صاحب‌کار (چک‌ها)</h2></div><p class="hint">چک‌هایی که مغازه‌دارها داده‌اند و صاحب‌کار برداشته است. روی بدهی، طلب و صندوق اثری ندارد. برای ثبت: چک‌ها ← خرج چک ← «صاحب‌کار».</p>'+(oc.length?'<section class="stats">'+stat('جمع چک‌های برداشته‌شده',ot)+'</section><div class="list plain">'+oc.map(c=>'<button class="row" data-act="open-chq" data-id="'+esc(c.id)+'"><span class="r-main"><b>'+esc(pname(c.fromId))+'</b><span class="sub">'+jfmt(c.passedDate)+' · سررسید '+jfmt(c.due)+(c.sayad?' · '+faD(esc(c.sayad)):'')+'</span></span><span class="r-amt"><span class="num">'+fmt(c.amount)+'</span></span></button>').join('')+'</div>':'<p class="empty">هنوز چکی ثبت نشده.</p>')+'</section>';
+    return orig()+ownerCard+'<section class="card"><div class="page-head" style="margin-bottom:6px"><h2>سود صاحب پول</h2>'+w('<button class="btn small primary" data-act="new-pshare">+ ثبت سود</button>')+'</div>'+
+    '<p class="hint">فقط یادداشت و محاسبهٔ سود است: روی موجودی صندوق و بدهی‌ها اثری ندارد و جزو بدهی حساب نمی‌شود.</p>'+
+    (a.length?'<section class="stats">'+stat('جمع سود ثبت‌شده',tot)+'</section><div class="list plain">'+a.map(e=>'<button class="row" data-act="'+(e.type==='box_in'?'open-box':'open-pshare')+'" data-id="'+esc(e.id)+'"><span class="r-main"><b>'+esc(e.note||(e.type==='box_in'?'سود (از برداشت بابت صندوق)':'سود'))+'</b><span class="sub">'+jfmt(e.date)+' · اصل '+fmt(e.principal)+' · '+faD(String(e.pct))+'٪</span></span><span class="r-amt"><span class="num">'+fmt(e.profit)+'</span><span class="unit">ریال</span></span></button>').join('')+'</div>':emptyBox('سودی ثبت نشده','مبلغ پول و درصد را بنویس تا سود حساب شود.'))+'</section>';
+  };
+})();
+function openPshare(e){
+  const cur=e||{date:todayISO(),principal:0,pct:'',note:''};
+  openSheet(e?'ویرایش سود':'ثبت سود صاحب پول',
+  '<form id="f" novalidate><p class="hint">این فقط یک محاسبه و یادداشت است و به موجودی صندوق و بدهی‌ها دست نمی‌زند.</p>'+
+  '<div class="field"><label for="f-note">نام یا توضیحات (اختیاری)</label><input id="f-note" value="'+esc(cur.note||'')+'"></div>'+
+  '<div class="row2 wrap"><div class="field"><label for="f-pr">مبلغ پول گذاشته‌شده (ریال)</label><input id="f-pr" data-money inputmode="decimal" placeholder="۰" value="'+mval(+cur.principal||0)+'"></div>'+
+  '<div class="field"><label for="f-pct">درصد سود</label><input id="f-pct" inputmode="decimal" placeholder="مثلاً ۲۰" value="'+esc(cur.pct===''?'':faD(String(cur.pct)))+'"></div></div>'+
+  '<div class="note" id="f-sum"></div>'+dateField('f-date',cur.date,'تاریخ')+'<p class="err" id="f-err" role="alert"></p>'+
+  '<div class="actions"><button class="btn primary" type="submit">'+(e?'ذخیرهٔ تغییرات':'ثبت')+'</button>'+(e?delBtn('del-entry',e.id):'')+'<button type="button" class="btn ghost" data-act="close">انصراف</button></div></form>');
+  const calc=()=>{const p=num($('#f-pr').value),r=num($('#f-pct').value),s=Math.round(p*r/100);$('#f-sum').textContent=(p>0&&r>0)?'سود: '+fmt(s)+' ریال · اصل به‌علاوهٔ سود: '+fmt(p+s)+' ریال':''};
+  calc();$('#f').addEventListener('input',calc);
+  $('#f').addEventListener('submit',async ev=>{
+    ev.preventDefault();
+    const p=num($('#f-pr').value),r=num($('#f-pct').value);
+    if(!(p>0)||!(r>0)){$('#f-err').textContent='مبلغ و درصد سود را بنویس.';return}
+    const o={id:e?e.id:uid(),type:'profit_share',date:parseJ($('#f-date').value),note:$('#f-note').value.trim(),principal:p,pct:r,profit:Math.round(p*r/100),ts:e?e.ts:Date.now()};
+    if(await guard(()=>put('entries',o),'ثبت شد'))closeSheet();
+  });
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-act]');if(!b)return;
+  const a=b.dataset.act;
+  if(a==='open-pshare'){openPshare(S.entries.find(x=>x.id===b.dataset.id));return}
+  if(a==='new-pshare'&&S.canWrite){openPshare(null);return}
+});
+
+/* ---------- settle an account (zero the remaining balance by agreement) ---------- */
+function openSettle(partyId,e){
+  const pid=e?e.partyId:partyId,p=P(pid);if(!p)return;
+  const bal=e?-(+e.adj||0):partyBal(pid);
+  const owes=bal>0;
+  openSheet(e?'تسویه حساب':'تسویه حساب · '+p.name,
+  '<form id="f" novalidate>'+
+  (e?'<p class="hint">این تسویه مبلغ <b>'+fmt(Math.abs(+e.adj||0))+' ریال</b> را از حساب '+esc(p.name)+' صفر کرده است. اگر حذفش کنی، مانده به حساب برمی‌گردد.</p>':
+  '<div class="note">مانده فعلی: <b>'+fmt(Math.abs(bal))+' ریال</b> '+(owes?'(طلب ما از او)':'(بدهی ما به او)')+'<br>با تسویه، این مبلغ بدون دریافت یا پرداخت نقدی صفر می‌شود و در صورت‌حساب به نام «تسویه حساب» ثبت می‌ماند. روی صندوق و فروش و خرید اثری ندارد.</div>')+
+  dateField('f-date',e?e.date:todayISO(),'تاریخ تسویه')+
+  '<div class="field"><label for="f-note">توضیحات (اختیاری)</label><input id="f-note" value="'+esc(e?e.note||'':'')+'" placeholder="مثلاً با توافق"></div><p class="err" id="f-err" role="alert"></p>'+
+  '<div class="actions">'+(e?delBtn('del-entry',e.id):'<button class="btn primary" type="submit">تسویه و صفر کردن حساب</button>')+'<button type="button" class="btn ghost" data-act="close">'+(e?'بستن':'انصراف')+'</button></div></form>');
+  if(e)return;
+  $('#f').addEventListener('submit',async ev=>{
+    ev.preventDefault();
+    const cur=partyBal(pid);if(!cur){$('#f-err').textContent='حساب همین حالا صفر است.';return}
+    const o={id:uid(),type:'settle',partyId:pid,date:parseJ($('#f-date').value),adj:-cur,note:$('#f-note').value.trim(),ts:Date.now()};
+    if(await guard(()=>put('entries',o),'حساب تسویه شد'))closeSheet();
+  });
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-act]');if(!b)return;
+  const a=b.dataset.act;
+  if(a==='open-settle'){const x=S.entries.find(y=>y.id===b.dataset.id);if(x)openSettle(null,x);return}
+  if(a==='settle'&&S.canWrite){openSettle(b.dataset.id);return}
 });
 init();
 
