@@ -733,11 +733,8 @@ const TABS=[
   ['parties','حساب‌ها','حساب‌ها (دفتر کل ۱)',0,'<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M17 14.2c2.3.3 4 2.2 4 4.8"/>'],
   ['cheques','چک‌ها','ثبت چک‌ها',0,'<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 14h6M16 10h2"/>'],
   ['weekly','هفتگی','آمار هفتگی',1,'<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4M8 15h3"/>'],
-  ['stock','انبار','دفتر انبار',1,'<path d="M3 10l9-6 9 6v10H3z"/><path d="M8 20v-6h8v6"/>'],
   ['stats','آمار','آمار و نمودار',1,'<path d="M4 20V4M4 20h16"/><path d="M7 15l4-4 3 3 5-6"/>'],
   ['cost','برآورد','برآورد قیمت تولید',1,'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h2M12 11h2M8 15h2M12 15h4"/>'],
-  ['orders','سفارش‌ها','سفارش‌های تولید',1,'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8l1.5 1.5L13 7M9 14h6M9 17h4"/>'],
-  ['profit','سود و زیان','سود و زیان سفارش‌ها',1,'<path d="M4 17l5-5 3 3 7-8"/><path d="M15 7h4v4"/>'],
   ['cashbox','صندوق','صندوق',1,'<path d="M4 7h15a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h12"/><circle cx="16.5" cy="13.5" r="1.2"/>'],
   ['expenses','هزینه‌ها','هزینه‌های جاری',1,'<circle cx="12" cy="12" r="8"/><path d="M12 7.5v9M9.5 10c0-1 1-1.7 2.5-1.7s2.5.7 2.5 1.7-1 1.5-2.5 1.5-2.5.7-2.5 1.7 1 1.7 2.5 1.7 2.5-.7 2.5-1.7"/>'],
   ['ledger2','دفتر کل ۲','دفتر کل ۲',1,'<path d="M4 20V4M4 20h16"/><path d="M8 16v-5M12 16V8M16 16v-8"/>'],
@@ -798,7 +795,7 @@ function cashBal(){let b=+(S.settings.find(x=>x.id==='main')||{}).openingCash||0
 function totals(){
   let recv=0,pay=0;
   for(const p of S.parties){const b=partyBal(p.id);if(b>0)recv+=b;else pay-=b}
-  const cash=cashBal();pay-=cash; /* a negative box (e.g. -400) counts as +400 debt; a positive box reduces debts */
+  const cash=cashBal();if(ui.debtCash!==false)pay-=cash; /* a negative box (e.g. -400) counts as +400 debt; a positive box reduces debts */
   return{recv,pay,cash};
 }
 
@@ -851,11 +848,11 @@ function nextBlockStart(){
   S.parties.forEach(p=>{const s=saleStart(p.id);if(s)m=Math.max(m,Math.floor((s-1)/1000))});
   return(m+1)*1000+1;
 }
-function nextSaleNo(id,skipId){
+function nextSaleNo(id,skipId,type){type=type||'sale';
   const p=P(id);
-  const a=S.invoices.filter(i=>i.type==='sale'&&!i.ret&&i.partyId===id&&i.id!==skipId&&+i.no>0).map(i=>+i.no);
+  const a=S.invoices.filter(i=>i.type===type&&!i.ret&&i.partyId===id&&i.id!==skipId&&+i.no>0).map(i=>+i.no);
   if(a.length)return Math.max.apply(null,a)+1;
-  if(p&&+p.numBase)return +p.numBase;
+  if(type==='sale'&&p&&+p.numBase)return +p.numBase;
   return null;
 }
 const runEntries=()=>S.entries.filter(e=>e.type==='cash_purchase'&&e.cat==='running');
@@ -1244,7 +1241,7 @@ const mval=n=>n?faD(String(Math.round(n*100)/100).replace(/\B(?=(\d{3})+(?!\d))/
 function selOptions(selId,order){
   return order.map(k=>{const a=S.parties.filter(p=>kindNorm(p.kind)===k);return a.length?'<optgroup label="'+KINDS[k]+'">'+a.map(p=>'<option value="'+esc(p.id)+'"'+(p.id===selId?' selected':'')+'>'+esc(p.name)+'</option>').join('')+'</optgroup>':''}).join('');
 }
-const dateField=(id,iso,label)=>'<div class="field"><label for="'+id+'">'+label+'</label><div class="inline"><input id="'+id+'" inputmode="numeric" autocomplete="off" value="'+jfmt(iso)+'" placeholder="۱۴۰۵/۰۱/۰۱"><button type="button" class="btn small" data-act="today" data-for="'+id+'">امروز</button></div><span class="sub wd" data-wd="'+id+'">'+(iso?weekdayFa(iso):'')+'</span></div>';
+const dateField=(id,iso,label)=>'<div class="field"><label for="'+id+'">'+label+'</label><div class="inline"><input id="'+id+'" data-jd readonly inputmode="none" autocomplete="off" value="'+jfmt(iso)+'" placeholder="انتخاب تاریخ"><button type="button" class="btn small" data-act="today" data-for="'+id+'">امروز</button></div><span class="sub wd" data-wd="'+id+'">'+(iso?weekdayFa(iso):'')+'</span></div>';
 const segRadio=(name,opts,cur)=>'<div class="seg" role="radiogroup">'+opts.map(o=>'<label><input type="radio" name="'+name+'" value="'+o[0]+'"'+(o[0]===cur?' checked':'')+'><span>'+o[1]+'</span></label>').join('')+'</div>';
 const noParty=(title)=>openSheet(title,'<p class="hint">برای این ثبت اول باید یک طرف‌حساب داشته باشی.</p><div class="actions"><button class="btn primary" data-act="new-party">+ طرف‌حساب جدید</button></div>');
 const delBtn=(a,id)=>S.role==='staff'?'':w('<button type="button" class="btn danger" data-act="'+a+'" data-id="'+esc(id)+'">حذف</button>');
@@ -1252,7 +1249,7 @@ const optList=(a,cur)=>(cur&&!a.includes(cur)?a.concat([cur]):a).map(x=>'<option
 
 /* ---------- invoice form ---------- */
 function nextNo(type){const a=S.invoices.filter(i=>i.type===type).map(i=>+i.no||0);return a.length?Math.max.apply(null,a)+1:(type==='sale'?1001:1)}
-const invNoFor=(type,partyId,skipId)=>type==='sale'?(partyId?nextSaleNo(partyId,skipId):''):nextNo(type);
+const invNoFor=(type,partyId,skipId)=>partyId?nextSaleNo(partyId,skipId,type):'';
 const gkOf=()=>{const id=$('#f-party')&&$('#f-party').value,p=id&&P(id);return p?kindNorm(p.kind):''};
 const GRPN={shop:'مغازه‌دار',workshop:'کارگاه',supplier:'تأمین‌کننده'};
 function suggHTML(txt,bag,gk){
@@ -1313,7 +1310,7 @@ function openInvoiceForm(inv,preset){
     const ty=$('#f input[name=k4]:checked').value.split('-')[0],pid=$('#f-party').value;
     const n=invNoFor(ty,pid,inv&&inv.id);
     $('#f-no').value=n?faD(n):'';
-    $('#f-no').placeholder=(ty==='sale'&&pid&&!n)?'اولین فاکتور این طرف‌حساب: شماره را خودت بنویس':'با انتخاب طرف‌حساب پر می‌شود';
+    $('#f-no').placeholder=(pid&&!n)?(ty==='sale'?'اولین فاکتور این طرف‌حساب: شماره را خودت بنویس':'اولین فاکتور خرید این طرف‌حساب: شماره را بنویس (یا خالی بگذار)'):'با انتخاب طرف‌حساب پر می‌شود';
   };
   $('#f-party').addEventListener('change',refreshNo);
   $$('#f input[name=k4]').forEach(r=>r.addEventListener('change',()=>{
@@ -1336,7 +1333,7 @@ function openInvoiceForm(inv,preset){
     if(!date){err.textContent='تاریخ را مثل ۱۴۰۵/۰۸/۲۱ بنویس.';return}
     if(!items.length||items.some(x=>!(x.q>0)||!(x.p>=0)||!x.d)){err.textContent='هر ردیف باید شرح، تعداد و قیمت داشته باشد.';return}
     if(sumInvItems(items,disc)<=0){err.textContent='مبلغ فاکتور باید بیشتر از صفر باشد.';return}
-    const no=Math.round(num($('#f-no').value))||invNoFor(type,partyId,inv&&inv.id)||'';
+    const no=Math.round(num($('#f-no').value))||invNoFor(type,partyId,inv&&inv.id)||(type!=='sale'?nextNo(type):'')||'';
     if(!no&&type==='sale'&&!$('#f-ret').checked){err.textContent='شمارهٔ فاکتور را بنویس (اولین فاکتور این طرف‌حساب).';return}
     const o={id:inv?inv.id:uid(),no,type,kind,ret:$('#f-ret').checked,partyId,date,items,discount:disc,note:$('#f-note').value.trim()};
     if(inv&&inv.demo)o.demo=true;
@@ -1399,7 +1396,8 @@ function openPartyView(id){
   const b=ev.reduce((s,e)=>s+e.amt,0);
   const bs=ev.filter(e=>e.bags&&e.sale).reduce((s,e)=>s+e.bags,0),bb=ev.filter(e=>e.bags&&!e.sale).reduce((s,e)=>s+e.bags,0);
   let run=0;
-  const trs=ev.map(r=>{run+=r.amt;return'<tr'+(r.act?' class="click" data-act="'+r.act+'" data-id="'+esc(r.id)+'"':'')+'><td>'+(r.date==='0000-00-00'?'—':jfmt(r.date))+'</td><td>'+esc(r.lab)+'</td><td class="n">'+(r.amt>0?fmt(r.amt):'')+'</td><td class="n">'+(r.amt<0?fmt(-r.amt):'')+'</td><td class="n">'+fmt(Math.abs(run))+' '+(Math.abs(run)<1?'':run>0?'بد':'بس')+'</td></tr>'}).join('');
+  const invDet=r=>{const i=r.act==='open-inv'?S.invoices.find(x=>x.id===r.id):null;if(!i||!(i.items||[]).length)return'';return'<tr class="det"><td></td><td colspan="4"><div class="invdet">'+(i.items||[]).map(x=>'<span>'+faD(esc(x.d||''))+' · '+faD(nf1.format(+x.q||0))+' × '+fmt(+x.p||0)+' = <b>'+fmt((+x.q||0)*(+x.p||0))+'</b></span>').join('')+(+i.discount?'<span>تخفیف: <b>'+fmt(+i.discount)+'</b></span>':'')+'</div></td></tr>'};
+  const trs=ev.map(r=>{run+=r.amt;return'<tr'+(r.act?' class="click" data-act="'+r.act+'" data-id="'+esc(r.id)+'"':'')+'><td>'+(r.date==='0000-00-00'?'—':jfmt(r.date))+'</td><td>'+esc(r.lab)+'</td><td class="n">'+(r.amt>0?fmt(r.amt):'')+'</td><td class="n">'+(r.amt<0?fmt(-r.amt):'')+'</td><td class="n">'+fmt(Math.abs(run))+' '+(Math.abs(run)<1?'':run>0?'بد':'بس')+'</td></tr>'+invDet(r)}).join('');
   openSheet(p.name,
   '<div class="kv"><span>'+KIND[kindNorm(p.kind)]+'</span>'+(p.phone?'<span>تلفن: <b>'+faD(esc(p.phone))+'</b></span>':'')+(bs?'<span>کیف گرفته از ما: <b>'+faD(nf1.format(bs))+'</b></span>':'')+(bb?'<span>کیف گرفته‌ایم از او: <b>'+faD(nf1.format(bb))+'</b></span>':'')+'</div>'+
   '<div class="bal-big">'+fmt(Math.abs(b))+' <span class="unit">ریال</span> '+balChip(b)+'</div>'+
@@ -2147,13 +2145,13 @@ function statementDoc(p,from,to){
     const i=e.act==='open-inv'?S.invoices.find(x=>x.id===e.id):null;if(!i)return'';
     const its=(i.items||[]).map(x=>'<tr><td>'+faD(esc(x.d||''))+'</td><td class="n">'+faD(nf1.format(+x.q||0))+'</td><td class="n">'+fmt(+x.p||0)+'</td><td class="n">'+fmt((+x.q||0)*(+x.p||0))+'</td></tr>').join('');
     const qs=(i.items||[]).reduce((s2,x)=>s2+(+x.q||0),0);
-    return'<tr class="det"><td colspan="5" style="background:#fafafa;padding:3px 8px 8px"><table style="margin:2px 0;font-size:.93em"><thead><tr><th>نام محصول</th><th class="n">تعداد</th><th class="n">قیمت (ریال)</th><th class="n">مبلغ (ریال)</th></tr></thead><tbody>'+its+'</tbody><tfoot><tr><td>جمع</td><td class="n">'+faD(nf1.format(qs))+'</td><td></td><td class="n">'+fmt((i.items||[]).reduce((s2,x)=>s2+(+x.q||0)*(+x.p||0),0))+'</td></tr>'+(+i.discount?'<tr><td colspan="3">تخفیف</td><td class="n">'+fmt(+i.discount)+'</td></tr>':'')+'</tfoot></table>'+
+    return'<tr class="det"><td colspan="6" style="background:#fafafa;padding:3px 8px 8px"><table style="margin:2px 0;font-size:.93em"><thead><tr><th>نام محصول</th><th class="n">تعداد</th><th class="n">قیمت (ریال)</th><th class="n">مبلغ (ریال)</th></tr></thead><tbody>'+its+'</tbody><tfoot><tr><td>جمع</td><td class="n">'+faD(nf1.format(qs))+'</td><td></td><td class="n">'+fmt((i.items||[]).reduce((s2,x)=>s2+(+x.q||0)*(+x.p||0),0))+'</td></tr>'+(+i.discount?'<tr><td colspan="3">تخفیف</td><td class="n">'+fmt(+i.discount)+'</td></tr>':'')+'</tfoot></table>'+
       '<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><span>مانده قبل از این فاکتور: <b>'+balTxt(before)+'</b></span><span>مانده جدید با این فاکتور: <b>'+balTxt(after)+'</b></span></div></td></tr>';
   };
-  const tr=inr.map(e=>{const before=run;run+=e.amt;if(e.amt>0)dr+=e.amt;else cr-=e.amt;return'<tr><td>'+(e.date==='0000-00-00'?'—':jfmt(e.date))+'</td><td>'+faD(esc(e.lab))+'</td><td class="n">'+(e.amt>0?fmt(e.amt):'')+'</td><td class="n">'+(e.amt<0?fmt(-e.amt):'')+'</td><td class="n">'+balTxt(run)+'</td></tr>'+itemsDet(e,before,run)}).join('');
+  let rn=0;const tr=inr.map(e=>{const before=run;rn++;run+=e.amt;if(e.amt>0)dr+=e.amt;else cr-=e.amt;return'<tr><td class="n">'+faD(String(rn))+'</td><td>'+(e.date==='0000-00-00'?'—':jfmt(e.date))+'</td><td>'+faD(esc(e.lab))+'</td><td class="n">'+(e.amt>0?fmt(e.amt):'')+'</td><td class="n">'+(e.amt<0?fmt(-e.amt):'')+'</td><td class="n">'+balTxt(run)+'</td></tr>'+itemsDet(e,before,run)}).join('');
   const body='<div class="head"><div><h1>'+esc(biz.name||'صورت‌حساب')+'</h1>'+(biz.phone||biz.addr?'<div class="sub">'+esc(biz.addr)+(biz.phone&&biz.addr?' · ':'')+(biz.phone?'تلفن '+faD(esc(biz.phone)):'')+'</div>':'')+'</div><div class="meta"><h2>صورت‌حساب</h2><div>از <b>'+jfmt(from)+'</b> تا <b>'+jfmt(to)+'</b></div><div class="sub">تاریخ چاپ: '+jfmt(todayISO())+'</div></div></div>'+
   '<div class="parties"><div><span class="sub">حساب</span><b>'+esc(p.name)+'</b>'+(p.phone?'<span class="sub">'+faD(esc(p.phone))+'</span>':'')+'</div><div><span class="sub">مانده ابتدای بازه</span><b>'+balTxt(open)+'</b></div></div>'+
-  '<table><thead><tr><th>تاریخ</th><th>شرح</th><th class="n">بدهکار</th><th class="n">بستانکار</th><th class="n">مانده</th></tr></thead><tbody>'+tr+'</tbody><tfoot><tr><td colspan="2">جمع بازه</td><td class="n">'+fmt(dr)+'</td><td class="n">'+fmt(cr)+'</td><td class="n">'+balTxt(run)+'</td></tr></tfoot></table>'+
+  '<table><thead><tr><th class="n">ردیف</th><th>تاریخ</th><th>شرح</th><th class="n">بدهکار</th><th class="n">بستانکار</th><th class="n">مانده</th></tr></thead><tbody>'+tr+'</tbody><tfoot><tr><td colspan="3">جمع بازه</td><td class="n">'+fmt(dr)+'</td><td class="n">'+fmt(cr)+'</td><td class="n">'+balTxt(run)+'</td></tr></tfoot></table>'+
   '<div class="tot">'+balRow('مانده پایان بازه',run,'g')+'</div>'+
   '<div class="sign"><div>امضای '+esc(biz.name||'حسابدار')+'</div><div>امضای '+esc(p.name)+'</div></div>';
   return docHTML('صورت‌حساب '+p.name,body,'a4');
@@ -2654,6 +2652,111 @@ document.addEventListener('click',e=>{
   if(a==='open-settle'){const x=S.entries.find(y=>y.id===b.dataset.id);if(x)openSettle(null,x);return}
   if(a==='settle'&&S.canWrite){openSettle(b.dataset.id);return}
 });
+
+/* ---------- home: cheque due reminders + backup reminder ---------- */
+(()=>{
+  const orig=VIEWS.home.html;
+  VIEWS.home.html=function(){
+    let top='';
+    if(S.role!=='staff'){
+      const lb=lastBackup(),days=lb?daysBetween(lb,todayISO()):null;
+      if(lb===''||days>=7)top+='<section class="card" style="border-color:var(--warn,#c80)"><h2>پشتیبان‌گیری</h2><p class="hint">'+(lb===''?'هنوز از این دستگاه پشتیبان نگرفته‌ای.':'بیش از '+faD(String(days))+' روز از آخرین پشتیبان گذشته.')+' یک فایل پشتیبان بگیر و جایی بیرون از گوشی نگه دار.</p>'+(S.dl?'<div class="actions"><button class="btn primary" data-act="do-backup">پشتیبان بگیر</button></div>':'')+'</section>';
+    }
+    const due=S.cheques.filter(c=>(c.status==='inhand'||c.status==='passed')&&c.due&&daysBetween(todayISO(),c.due)<=3).sort((a,b)=>a.due.localeCompare(b.due));
+    if(due.length){
+      const tot=due.reduce((s,c)=>s+(+c.amount||0),0);
+      top+='<section class="card" style="border-color:var(--warn,#c80)"><h2>چک‌های نزدیک به سررسید</h2><p class="hint">سررسید تا ۳ روز آینده یا گذشته‌شده: '+faD(String(due.length))+' چک · جمع '+fmt(tot)+' ریال</p><div class="list plain">'+due.map(chqRow).join('')+'</div></section>';
+    }
+    const h=orig.apply(this,arguments),k=h.indexOf('</div>');
+    return k>=0?h.slice(0,k+6)+top+h.slice(k+6):top+h;
+  };
+})();
+
+/* ---------- home: choose whether the cash box counts inside total debt ---------- */
+ui.debtCash=(()=>{try{return localStorage.getItem('dk-debtcash')!=='0'}catch(e){return true}})();
+(()=>{
+  const orig=VIEWS.home.html;
+  VIEWS.home.html=function(){
+    let h=orig.apply(this,arguments);
+    const on=ui.debtCash!==false;
+    if(!on)h=h.replace('بدهی (شامل مانده صندوق)','بدهی (بدون مانده صندوق)');
+    const btn='<div class="inline" style="margin:2px 0 8px"><button class="btn small'+(on?' primary':'')+'" data-act="toggle-debtcash" aria-pressed="'+(on?'true':'false')+'">'+(on?'✓ ':'')+'مانده صندوق جزو بدهی حساب شود</button></div>';
+    const k=h.indexOf('<section class="stats');
+    return k>=0?h.slice(0,k)+btn+h.slice(k):btn+h;
+  };
+  document.addEventListener('click',e=>{
+    const b=e.target.closest('[data-act="toggle-debtcash"]');if(!b)return;
+    ui.debtCash=ui.debtCash===false;
+    try{localStorage.setItem('dk-debtcash',ui.debtCash?'1':'0')}catch(x){}
+    render();
+  });
+})();
+
+/* ---------- Persian typing for Latin keyboard + Jalali date picker ---------- */
+(()=>{
+  const st=document.createElement('style');
+  st.textContent='.invdet{display:flex;flex-direction:column;gap:2px;font-size:.92em;color:var(--muted)}tr.det td{border-top:0!important;padding-top:0!important}'+
+  '#jp{position:fixed;inset:0;z-index:100000;background:rgba(10,14,30,.45);display:flex;align-items:center;justify-content:center;padding:16px}#jp .c{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:14px;width:100%;max-width:340px;direction:rtl;font-family:inherit}'+
+  '#jp .h{display:flex;gap:6px;align-items:center;margin-bottom:8px}#jp .h select{flex:1;min-width:0;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);color:var(--ink);font:inherit}#jp .h button{width:38px;height:38px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);color:var(--ink);font:inherit;font-size:18px}'+
+  '#jp .g{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}#jp .g i{font-style:normal;font-size:.78em;color:var(--muted);padding:4px 0}#jp .g button{height:38px;border:0;border-radius:10px;background:transparent;color:var(--ink);font:inherit}#jp .g button:hover{background:var(--accent-soft)}#jp .g button.sel{background:var(--accent);color:var(--accent-ink)}#jp .g button.tod{outline:1px solid var(--accent)}#jp .g button.fri{color:var(--bad)}'+
+  '#jp .f{display:flex;gap:8px;margin-top:10px}#jp .f button{flex:1}';
+  document.head.appendChild(st);
+  /* --- Latin -> Persian key mapping (standard Persian layout) --- */
+  const MAP={q:'ض',w:'ص',e:'ث',r:'ق',t:'ف',y:'غ',u:'ع',i:'ه',o:'خ',p:'ح',a:'ش',s:'س',d:'ی',f:'ب',g:'ل',h:'ا',j:'ت',k:'ن',l:'م',z:'ظ',x:'ط',c:'ز',v:'ر',b:'ذ',n:'د',m:'پ',';':'ک',"'":'گ','[':'ج',']':'چ'};
+  const skip=el=>{
+    if(!el||!(el.tagName==='INPUT'||el.tagName==='TEXTAREA'))return true;
+    if(el.tagName==='INPUT'&&!['text','search',''].includes((el.getAttribute('type')||'text').toLowerCase()))return true;
+    if(el.readOnly||el.getAttribute('dir')==='ltr'||el.hasAttribute('data-money')||el.hasAttribute('data-latin'))return true;
+    if(el.closest('#dk-login,#dk-acct,[data-latin]'))return true;
+    return false;
+  };
+  document.addEventListener('beforeinput',e=>{
+    if(e.inputType!=='insertText'||!e.data||e.isComposing)return;
+    const el=e.target;if(skip(el))return;
+    const m=e.data.replace(/[A-Za-z;'\[\]]/g,ch=>MAP[ch.toLowerCase()]||ch);
+    if(m===e.data)return;
+    e.preventDefault();
+    const a=el.selectionStart,b=el.selectionEnd;
+    el.setRangeText(m,a,b,'end');
+    el.dispatchEvent(new Event('input',{bubbles:true}));
+  },true);
+  /* --- Jalali date picker --- */
+  const WD=['ش','ی','د','س','چ','پ','ج'];
+  let jp=null;
+  const close=()=>{if(jp){jp.remove();jp=null}};
+  function openPicker(inp){
+    close();
+    const cur=parseJ(inp.value)||todayISO();
+    let {jy,jm,jd}=iso2j(cur);const sel={jy,jm,jd},tj=iso2j(todayISO());
+    jp=document.createElement('div');jp.id='jp';document.body.appendChild(jp);
+    const draw=()=>{
+      const max=jm<=6?31:jm<=11?30:(jalCal(jy).leap===0?30:29);
+      const first=dowOf(j2iso(jy,jm,1)); /* 0=Sun .. 6=Sat */
+      const off=(first+1)%7; /* Saturday first */
+      let cells='';for(let i=0;i<off;i++)cells+='<span></span>';
+      for(let d=1;d<=max;d++){
+        const wd=(off+d-1)%7;
+        const cls=[(sel.jy===jy&&sel.jm===jm&&sel.jd===d)?'sel':'',(tj.jy===jy&&tj.jm===jm&&tj.jd===d)?'tod':'',wd===6?'fri':''].join(' ').trim();
+        cells+='<button type="button" data-d="'+d+'" class="'+cls+'">'+faD(String(d))+'</button>';
+      }
+      let ys='';for(let y=tj.jy-12;y<=tj.jy+4;y++)ys+='<option value="'+y+'"'+(y===jy?' selected':'')+'>'+faD(String(y))+'</option>';
+      jp.innerHTML='<div class="c" role="dialog" aria-label="انتخاب تاریخ"><div class="h"><button type="button" data-nav="1" aria-label="ماه بعد">›</button><select id="jp-m">'+MONTHS.map((n,i)=>'<option value="'+(i+1)+'"'+(i+1===jm?' selected':'')+'>'+n+'</option>').join('')+'</select><select id="jp-y">'+ys+'</select><button type="button" data-nav="-1" aria-label="ماه قبل">‹</button></div>'+
+      '<div class="g">'+WD.map(x=>'<i>'+x+'</i>').join('')+cells+'</div><div class="f"><button type="button" class="btn small" data-today="1">امروز</button><button type="button" class="btn small ghost" data-x="1">بستن</button></div></div>';
+    };
+    draw();
+    jp.addEventListener('click',ev=>{
+      const t=ev.target;
+      if(t===jp||t.dataset.x){close();return}
+      if(t.dataset.nav){jm+=+t.dataset.nav;if(jm>12){jm=1;jy++}if(jm<1){jm=12;jy--}draw();return}
+      const pick=(y,m,d)=>{inp.value=faD(y+'/'+pad(m)+'/'+pad(d));inp.dispatchEvent(new Event('input',{bubbles:true}));inp.dispatchEvent(new Event('change',{bubbles:true}));if(inp.id)updWd(inp.id);close()};
+      if(t.dataset.today){pick(tj.jy,tj.jm,tj.jd);return}
+      if(t.dataset.d){pick(jy,jm,+t.dataset.d)}
+    });
+    jp.addEventListener('change',ev=>{if(ev.target.id==='jp-m'){jm=+ev.target.value;draw()}else if(ev.target.id==='jp-y'){jy=+ev.target.value;draw()}});
+  }
+  document.addEventListener('click',e=>{const i=e.target.closest&&e.target.closest('input[data-jd]');if(i){e.preventDefault();openPicker(i)}});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')close();const i=e.target;if(i&&i.matches&&i.matches('input[data-jd]')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openPicker(i)}});
+})();
 init();
 
 })();
