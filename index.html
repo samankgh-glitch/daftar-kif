@@ -1499,11 +1499,17 @@ function openPassForm(chequeId){
   '<form id="f" novalidate><div class="field" style="margin-top:6px"><label for="f-chq">کدام چک</label><select id="f-chq">'+avail.map(x=>'<option value="'+esc(x.id)+'"'+(c0&&x.id===c0.id?' selected':'')+'>'+fmt(x.amount)+' ریال · '+esc(pname(x.fromId))+' · سررسید '+jfmt(x.due)+(x.isCash?' · نقدی':'')+'</option>').join('')+'</select></div>'+
   '<div class="field"><label for="f-party">خرج شد به</label><select id="f-party"><option value="">انتخاب کن…</option><option value="__owner"'+(cur.toId==='__owner'?' selected':'')+'>★ صاحب‌کار (سهم برداشتی)</option>'+selOptions(cur.toId,['supplier','workshop','shop'])+'</select></div>'+
   dateField('f-date',cur.passedDate,'تاریخ خرج')+
-  '<div class="field"><span class="lab">بابت</span>'+segRadio('pp',Object.keys(PURPOSE).filter(k=>k!=='owner').map(k=>[k,PURPOSE[k]]),cur.passPurpose||'material')+'</div>'+
+  '<div class="field"><label class="chk" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="f-buyall"'+(c0&&c0.status==='passed'?(cur.passPurpose==='material'?' checked':''):'')+'><span>جزو خرید کل حساب شود <small class="sub">(فقط برای خریدی که فاکتورش را ثبت نکرده‌ای)</small></span></label></div>'+
+  '<div class="field" id="f-pp-wrap"><span class="lab">اگر جزو خرید کل نیست، بابت</span>'+segRadio('pp',[['other','پرداخت بدهی / سایر'],['workshop',PURPOSE.workshop]],(cur.passPurpose==='workshop'?'workshop':'other'))+'</div>'+
   '<div class="field"><label for="f-note">بابت چه چیزی (توضیح)</label><input id="f-note" value="'+esc(cur.passNote||'')+'" placeholder="مثلاً چرم، یراق، کرایه"></div>'+
-  '<p class="note">اگر «صاحب‌کار» را انتخاب کنی، چک فقط از حساب مغازه‌دار کم می‌شود (چون چکش را داده) و در حساب هیچ‌کس دیگر، صندوق، بدهی و خرید کل اثری ندارد؛ فقط در بخش «سهم صاحب‌کار» ثبت می‌شود.</p><p class="note">«مواد اولیه / خرید» در خرید کل حساب می‌شود. «پرداخت کارگاه» فقط اگر چک نقدی باشد از صندوق کم می‌شود و در خرید کل نیست. مواظب باش مبلغی را که با فاکتور خرید ثبت کرده‌ای دوباره به‌عنوان مواد اولیه ثبت نکنی.</p>'+
+  '<p class="note">اگر «صاحب‌کار» را انتخاب کنی، چک فقط از حساب مغازه‌دار کم می‌شود (چون چکش را داده) و در حساب هیچ‌کس دیگر، صندوق، بدهی و خرید کل اثری ندارد؛ فقط در بخش «سهم صاحب‌کار» ثبت می‌شود.</p><p class="note">اگر تیک «جزو خرید کل» را بزنی، مبلغ چک در خرید کل حساب می‌شود. «پرداخت کارگاه» فقط اگر چک نقدی باشد از صندوق کم می‌شود و در خرید کل نیست. مواظب باش مبلغی را که با فاکتور خرید ثبت کرده‌ای دوباره به‌عنوان مواد اولیه ثبت نکنی.</p>'+
   '<p class="err" id="f-err" role="alert"></p>'+
   '<div class="actions"><button class="btn primary" type="submit" id="f-ok">ثبت خرج چک</button>'+(c0&&c0.status==='passed'?'<button type="button" class="btn" data-act="unpass-chq" data-id="'+esc(c0.id)+'">لغو خرج</button>':'')+'<button type="button" class="btn ghost" data-act="close">انصراف</button></div></form>');
+  {let touched=!!(c0&&c0.status==='passed');
+  const ba=$('#f-buyall'),syncPP=()=>{$('#f-pp-wrap').style.opacity=ba.checked?'.4':'';$$('#f input[name=pp]').forEach(r=>r.disabled=ba.checked)};
+  ba.addEventListener('change',()=>{touched=true;syncPP()});
+  $('#f-party').addEventListener('change',()=>{if(touched)return;const v=$('#f-party').value;ba.checked=!!v&&v!=='__owner'&&!S.invoices.some(i=>i.partyId===v&&i.type==='purchase');syncPP()});
+  syncPP();}
   $('#f').addEventListener('submit',async e=>{
     e.preventDefault();
     const err=$('#f-err');err.textContent='';
@@ -1512,7 +1518,7 @@ function openPassForm(chequeId){
     if(!toId){err.textContent='بگو چک به چه کسی خرج شده.';return}
     if(toId===c.fromId){err.textContent='چک را نمی‌شود به همان کسی که داده خرج کرد.';return}
     if(!d){err.textContent='تاریخ را مثل ۱۴۰۵/۰۸/۲۱ بنویس.';return}
-    const o=Object.assign({},c,{status:'passed',toId,passedDate:d,passPurpose:toId==='__owner'?'owner':$('#f input[name=pp]:checked').value,passNote:$('#f-note').value.trim()});
+    const o=Object.assign({},c,{status:'passed',toId,passedDate:d,passPurpose:toId==='__owner'?'owner':($('#f-buyall').checked?'material':$('#f input[name=pp]:checked').value),passNote:$('#f-note').value.trim()});
     $('#f-ok').disabled=true;
     const ok=await guard(()=>put('cheques',o),'خرج چک ثبت شد');
     if(ok){ui.day=d;closeSheet()}else $('#f-ok').disabled=false;
